@@ -403,7 +403,12 @@ function ShopWebsite({ tenant }: { tenant: Tenant }) {
             </p>
           </div>
           <div className="flex items-center gap-4">
-            <span className="text-xs">Web hecha con EasyTaller</span>
+            <span className="text-xs">
+              Web hecha por{" "}
+              <a href="https://easytechlab.com" target="_blank" rel="noopener" className="font-medium hover:text-foreground">
+                EasyTech
+              </a>
+            </span>
             {IS_DEMO && (
               <Link to="/app" className="text-xs font-medium text-primary hover:underline">
                 Acceso taller

@@ -73,6 +73,23 @@ const BOTTOM = [
 ] as const;
 const BOTTOM_PATHS = new Set<string>(BOTTOM.map((b) => b.to));
 
+/** Small credit line: the shop's app, made by EasyTech. */
+function MadeBy({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-[11px] text-muted-foreground", className)}>
+      Hecho por{" "}
+      <a
+        href="https://easytechlab.com"
+        target="_blank"
+        rel="noopener"
+        className="font-medium hover:text-foreground"
+      >
+        EasyTech
+      </a>
+    </p>
+  );
+}
+
 function AppLayout() {
   const { ready, user, tenant, logout, login } = useAuth();
   const navigate = useNavigate();
@@ -144,15 +161,21 @@ function AppLayout() {
     <div className="flex min-h-screen bg-background" style={accentStyle}>
       {/* Desktop sidebar */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
-        <div className="flex items-start justify-between px-5 py-5">
-          <div className="min-w-0">
-            <Logo className="text-base" logoUrl={tenant.logoUrl} />
-            {tenant && (
-              <p className="mt-1 truncate text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 px-5 py-5">
+          {tenant.logoUrl ? (
+            // The shop's own brand: its logo and name.
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Logo className="h-9 w-9 shrink-0 rounded-lg" logoUrl={tenant.logoUrl} />
+              <span className="truncate font-display text-lg font-bold leading-tight tracking-tight text-foreground">
                 {tenant.name}
-              </p>
-            )}
-          </div>
+              </span>
+            </div>
+          ) : (
+            <div className="min-w-0">
+              <Logo className="text-base" />
+              <p className="mt-1 truncate text-xs text-muted-foreground">{tenant.name}</p>
+            </div>
+          )}
           <NotificationBell variant="popover" />
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2">
@@ -196,15 +219,25 @@ function AppLayout() {
               Salir
             </Link>
           )}
+          <MadeBy className="mt-2 px-3" />
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile header */}
-        <header className="flex items-center justify-between border-b border-border px-4 py-3 md:hidden">
-          <Logo className="text-base" logoUrl={tenant.logoUrl} />
-          <div className="flex items-center gap-2">
-            {tenant && (
+        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:hidden">
+          {tenant.logoUrl ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <Logo className="h-8 w-8 shrink-0 rounded-lg" logoUrl={tenant.logoUrl} />
+              <span className="truncate font-display text-base font-bold tracking-tight text-foreground">
+                {tenant.name}
+              </span>
+            </div>
+          ) : (
+            <Logo className="text-base" />
+          )}
+          <div className="flex shrink-0 items-center gap-2">
+            {!tenant.logoUrl && (
               <span className="max-w-[40vw] truncate text-xs text-muted-foreground">
                 {tenant.name}
               </span>
@@ -317,6 +350,7 @@ function AppLayout() {
                 </Link>
               )}
             </div>
+            <MadeBy className="mt-5 text-center" />
           </SheetContent>
         </Sheet>
       </div>

@@ -1,7 +1,7 @@
 // EasyTaller — shared frame for the pages a shop's customers see outside the
 // website: the live repair view (/c/:code) and the car's record (/v/:code).
 // Same look as the shop website: the shop's main colour, its header colour or
-// photo (from "Mi web"), the top bar with its name and an EasyTaller footer.
+// photo (from "Mi web"), the top bar with its name and a "Hecho por EasyTech" footer.
 
 import { useMemo, type ReactNode } from "react";
 import { Phone } from "lucide-react";
@@ -11,7 +11,7 @@ import { getWebsiteSettings } from "@/lib/website";
 import { cn } from "@/lib/utils";
 import type { Tenant } from "@/types";
 
-/** Two initials for the shop monogram ("Taller EasyTech" → "TE"). */
+/** Two initials for the shop monogram ("Taller Turbo" → "TT"). */
 export function shopInitials(name: string): string {
   return name
     .split(/\s+/)
@@ -74,7 +74,12 @@ export function ShopPage({
       <footer className="mx-auto max-w-lg px-5 pb-10 pt-2 text-center text-xs text-muted-foreground">
         <p className="font-medium text-foreground">{tenant.name}</p>
         {tenant.locations[0]?.address && <p className="mt-0.5">{tenant.locations[0].address}</p>}
-        <p className="mt-3">Con la tecnología de EasyTaller</p>
+        <p className="mt-3">
+          Hecho por{" "}
+          <a href="https://easytechlab.com" target="_blank" rel="noopener" className="font-medium hover:text-foreground">
+            EasyTech
+          </a>
+        </p>
       </footer>
     </div>
   );
