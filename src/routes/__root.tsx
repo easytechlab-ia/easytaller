@@ -10,6 +10,7 @@ import {
 import { AuthProvider } from "../lib/auth/AuthContext";
 import { ControlPanel } from "../components/ControlPanel";
 import { Toaster } from "../components/ui/sonner";
+import { IS_DEMO } from "../lib/mode";
 
 function NotFoundComponent() {
   return (
@@ -72,14 +73,23 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   // Charset, viewport, favicon and fonts live in index.html; per-route
   // titles/meta are applied by <HeadContent /> in RootComponent.
   head: () => ({
-    meta: [
-      { title: "EasyTaller — Demo de EasyTech" },
-      {
-        name: "description",
-        content:
-          "EasyTaller: web, citas online y gestión del taller desde el móvil. Una demo de EasyTech.",
-      },
-    ],
+    meta: IS_DEMO
+      ? [
+          { title: "Taller Turbo · Demo de EasyTech" },
+          {
+            name: "description",
+            content:
+              "App a medida para un taller mecánico de ejemplo: web, citas online y gestión del taller desde el móvil. Hecha por EasyTech.",
+          },
+        ]
+      : [
+          { title: "EasyTaller — Demo de EasyTech" },
+          {
+            name: "description",
+            content:
+              "EasyTaller: web, citas online y gestión del taller desde el móvil. Una demo de EasyTech.",
+          },
+        ],
   }),
   component: RootComponent,
   notFoundComponent: NotFoundComponent,

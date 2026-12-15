@@ -40,11 +40,11 @@ export const Route = createFileRoute("/")({
     IS_DEMO
       ? {
           meta: [
-            { title: "Taller EasyTech — Mecánica en Barcelona · Pide cita online" },
+            { title: "Taller Turbo — Mecánica en Barcelona · Pide cita online" },
             {
               name: "description",
               content:
-                "Taller mecánico en Barcelona: mantenimiento, frenos, diagnóstico y ITV. Pide cita online en un minuto. (Demo de EasyTaller por EasyTech.)",
+                "Taller mecánico en Barcelona: mantenimiento, frenos, diagnóstico y ITV. Pide cita online en un minuto. (Taller de ejemplo: demo hecha por EasyTech.)",
             },
           ],
         }
