@@ -18,6 +18,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { HeroPill, ShopHero, ShopPage } from "@/components/public/ShopChrome";
+import { PayOnline } from "@/components/public/PayOnline";
 import { PublicLoading } from "@/components/PublicLoading";
 import { VehicleHistory } from "@/components/VehicleHistory";
 import { useAuth } from "@/lib/auth/AuthContext";
@@ -235,6 +236,9 @@ function GuestView() {
             })}
           </ol>
         </section>
+
+        {/* Car ready → pay from the phone (simulated) */}
+        <PayOnline order={order} tenant={tenant} onChanged={load} />
 
         {/* Quote — accept (or not) and sign */}
         <QuoteSection order={order} tenant={tenant} vehicle={vehicle} onChanged={load} />
