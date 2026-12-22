@@ -36,7 +36,9 @@ export function readyMessage(opts: {
     `${hello} Te escribimos de ${opts.tenantName}: ${car} ya está listo para recoger. 🚗✅`,
   ];
   if (opts.trackingUrl) {
-    lines.push(`Aquí tienes el detalle del trabajo: ${opts.trackingUrl}`);
+    lines.push(
+      `Aquí tienes el detalle del trabajo y puedes pagarlo desde el móvil para recogerlo sin esperas: ${opts.trackingUrl}`,
+    );
   }
   lines.push("¡Te esperamos!");
   return lines.join("\n\n");
