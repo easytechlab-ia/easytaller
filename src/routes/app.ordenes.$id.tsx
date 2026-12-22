@@ -60,6 +60,7 @@ import { QuoteEditor } from "@/components/app/QuoteEditor";
 import { InspectionEditor } from "@/components/app/InspectionEditor";
 import { CheckInEditor } from "@/components/app/CheckInEditor";
 import { ReminderFormDialog } from "@/components/app/ReminderFormDialog";
+import { PaymentCard } from "@/components/app/PaymentCard";
 import {
   generateInvoiceFromOrder,
   getInvoiceByWorkOrderId,
@@ -296,6 +297,7 @@ function OrderDetail() {
 
         {/* Sidebar: billing + share */}
         <div className="space-y-4 lg:col-span-1">
+          <PaymentCard order={order} tenant={tenant} />
           {canBill && <BillingCard order={order} tenant={tenant} onSaved={bump} />}
           {canScheduleReminder && (
             <DataCard title="Mantenimiento">
