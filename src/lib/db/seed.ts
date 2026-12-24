@@ -42,7 +42,7 @@ import { DEMO_TENANT_ID, DEMO_TENANT_SLUG, IS_DEMO } from "@/lib/mode";
 const SEED_FLAG = "seeded";
 // Bump when the seed shape changes to force a clean reseed of the demo. The mode
 // is part of the version so switching demo ⇄ saas reseeds too.
-const SEED_VERSION = `16-${IS_DEMO ? "demo" : "saas"}`;
+const SEED_VERSION = `17-${IS_DEMO ? "demo" : "saas"}`;
 
 // Tiny base64 placeholder images (kept small to respect the ~5MB quota).
 const PHOTO_A =
@@ -913,12 +913,12 @@ const EASYTECH: TenantSeed = {
   },
   customers: [
     { name: "Laia Ferrer", phone: "612 345 678", email: "laia.ferrer@email.demo" },
-    { name: "Jordi Puig", phone: "615 987 321", email: "jordi.puig@email.demo" },
+    { name: "Jordi Puig", phone: "672 065 092", email: "jordi.puig@email.demo" },
     { name: "Núria Vidal", phone: "699 112 233", email: "nuria.vidal@email.demo" },
     { name: "Marc Soler", phone: "627 445 889", email: "marc.soler@email.demo" },
     {
       name: "Anna Martí",
-      phone: "634 778 990",
+      phone: "605 322 426",
       email: "anna.marti@email.demo",
       // Self-employed: wants the invoice with her NIF (fictional data).
       taxId: "00000000T",
