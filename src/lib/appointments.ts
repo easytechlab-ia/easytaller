@@ -213,7 +213,7 @@ export function requestOnlineAppointment(
     type: "cita",
     title: "Nueva cita online: confírmala",
     body: `${name} — ${plate ? plate.toUpperCase() : "sin vehículo"} · ${formatDateTime(input.scheduledAt)}`,
-    link: "/app/citas",
+    link: "/app",
   });
 
   return appt;
