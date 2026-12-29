@@ -4,7 +4,7 @@
 // con el mensaje ya escrito; en el resto hay un botón para avisar si hace falta.
 // Enlace wa.me: el envío lo hace el taller desde su WhatsApp.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -12,10 +12,7 @@ import {
   Car,
   User,
   Wrench,
-  Camera,
   Copy,
-  Loader2,
-  Trash2,
   Receipt,
   BellRing,
   MessageCircle,
@@ -47,20 +44,16 @@ import {
 import { useAuth } from "@/lib/auth/AuthContext";
 import { customersRepo, vehiclesRepo, workOrdersRepo } from "@/lib/db";
 import {
-  PHOTO_LABELS,
-  PHOTO_LABEL_TEXT,
   STATUS_LABELS,
-  addOrderPhoto,
   changeOrderStatus,
   listMechanics,
   nextStatuses,
   previousStatus,
-  removeOrderPhoto,
   revertOrderStatus,
   updateOrder,
 } from "@/lib/orders";
 import { QuoteEditor } from "@/components/app/QuoteEditor";
-import { InspectionEditor } from "@/components/app/InspectionEditor";
+import { ProgressCard } from "@/components/app/ProgressCard";
 import { CheckInEditor } from "@/components/app/CheckInEditor";
 import { ReminderFormDialog } from "@/components/app/ReminderFormDialog";
 import { PaymentCard } from "@/components/app/PaymentCard";
@@ -72,17 +65,18 @@ import {
   billingStage,
   updateBilling,
 } from "@/lib/invoices";
-import { compressImage } from "@/lib/image";
+import { visibleUpdates } from "@/lib/progress";
 import { formatDate } from "@/lib/format";
 import { can, canEdit, isModuleEnabled } from "@/lib/permissions";
 import {
   deliveredMessage,
+  newsMessage,
   progressMessage,
   readyMessage,
   receivedMessage,
   whatsappUrl,
 } from "@/lib/whatsapp";
-import type { Customer, PaymentMethod, Photo, Tenant, Vehicle, WorkOrder } from "@/types";
+import type { Customer, PaymentMethod, Tenant, Vehicle, WorkOrder } from "@/types";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/app/ordenes/$id")({
@@ -101,15 +95,13 @@ export const Route = createFileRoute("/app/ordenes/$id")({
 });
 
 type AvisarKind = "recibido" | "listo" | "entregado";
-type NotifyKind = AvisarKind | "avance";
+type NotifyKind = AvisarKind | "avance" | "novedades";
 
 /** Which message fits the car's current status. */
 function notifyKindFor(status: WorkOrder["status"]): NotifyKind {
   if (status === "recibido" || status === "listo" || status === "entregado") return status;
   return "avance";
 }
-
-const MAX_PHOTOS = 12;
 
 function OrderDetail() {
   const { id } = Route.useParams();
@@ -364,17 +356,17 @@ function OrderDetail() {
           </DataCard>
 
           <ProblemNotes order={order} tenantId={tenant.id} onSaved={bump} />
-          <Photos order={order} tenantId={tenant.id} onSaved={bump} />
+          <ProgressCard
+            order={order}
+            tenant={tenant}
+            onSaved={bump}
+            onNotify={() => setNotify("novedades")}
+          />
 
           {/* Quote editor — hidden for roles without quote access (mechanic) */}
           {canQuote && (
             <QuoteEditor order={order} tenant={tenant} onSaved={bump} hidePrices={hidePrices} />
           )}
-
-
-
-          {/* Digital inspection */}
-          <InspectionEditor order={order} tenant={tenant} onSaved={bump} />
 
           {/* Reception check-in */}
           {!receiving && <CheckInEditor order={order} tenant={tenant} onSaved={bump} />}
@@ -437,38 +429,28 @@ function ProblemNotes({
   onSaved: () => void;
 }) {
   const [problem, setProblem] = useState(order.problemDescription);
-  const [notes, setNotes] = useState(order.internalNotes ?? "");
 
   const save = () => {
     updateOrder(tenantId, order.id, {
       problemDescription: problem.trim(),
-      internalNotes: notes.trim(),
     });
     toast.success("Cambios guardados");
     onSaved();
   };
 
-  const dirty =
-    problem !== order.problemDescription ||
-    notes !== (order.internalNotes ?? "");
+  const dirty = problem !== order.problemDescription;
 
   return (
-    <DataCard title="Descripción y notas">
+    <DataCard title="Motivo de la visita">
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <Label>Problema / motivo</Label>
+          <Label htmlFor="order-problem" className="sr-only">
+            Motivo de la visita
+          </Label>
           <Textarea
+            id="order-problem"
             value={problem}
             onChange={(e) => setProblem(e.target.value)}
-            maxLength={600}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label>Notas internas (no visibles al cliente)</Label>
-          <Textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Solo para el equipo del taller…"
             maxLength={600}
           />
         </div>
@@ -476,113 +458,6 @@ function ProblemNotes({
           Guardar
         </Button>
       </div>
-    </DataCard>
-  );
-}
-
-function Photos({
-  order,
-  tenantId,
-  onSaved,
-}: {
-  order: WorkOrder;
-  tenantId: string;
-  onSaved: () => void;
-}) {
-  const [label, setLabel] = useState<Photo["label"]>("recepcion");
-  const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    if (order.photos.length >= MAX_PHOTOS) {
-      toast.error(`Máximo ${MAX_PHOTOS} fotos por orden.`);
-      return;
-    }
-    setBusy(true);
-    try {
-      const url = await compressImage(file);
-      addOrderPhoto(tenantId, order, { url, label });
-      toast.success("Foto añadida");
-      onSaved();
-    } catch {
-      toast.error("No se pudo procesar la imagen.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = (photoId: string) => {
-    removeOrderPhoto(tenantId, order, photoId);
-    onSaved();
-  };
-
-  return (
-    <DataCard title={`Fotos (${order.photos.length}/${MAX_PHOTOS})`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={label} onValueChange={(v) => setLabel(v as Photo["label"])}>
-          <SelectTrigger className="h-9 w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {PHOTO_LABELS.map((l) => (
-              <SelectItem key={l.value} value={l.value}>
-                {l.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={onPick}
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => inputRef.current?.click()}
-        >
-          {busy ? (
-            <Loader2 strokeWidth={1.5} className="animate-spin" />
-          ) : (
-            <Camera strokeWidth={1.5} />
-          )}
-          Añadir foto
-        </Button>
-      </div>
-
-      {order.photos.length > 0 && (
-        <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4">
-          {order.photos.map((p) => (
-            <figure
-              key={p.id}
-              className="group relative overflow-hidden rounded-lg border border-border"
-            >
-              <img
-                src={p.url}
-                alt={PHOTO_LABEL_TEXT[p.label]}
-                loading="lazy"
-                className="aspect-square w-full object-cover"
-              />
-              <figcaption className="px-2 py-1 text-[11px] text-muted-foreground">
-                {PHOTO_LABEL_TEXT[p.label]}
-              </figcaption>
-              <button
-                onClick={() => remove(p.id)}
-                className="absolute right-1 top-1 hidden rounded-md bg-background/90 p-1 text-[var(--destructive)] group-hover:block"
-                aria-label="Eliminar foto"
-              >
-                <Trash2 strokeWidth={1.5} className="h-3.5 w-3.5" />
-              </button>
-            </figure>
-          ))}
-        </div>
-      )}
     </DataCard>
   );
 }
@@ -672,6 +547,11 @@ const NOTIFY_COPY: Record<
     icon: Handshake,
     tone: "var(--success)",
   },
+  novedades: {
+    title: "Publicado. ¿Avisamos al cliente?",
+    icon: MessageCircle,
+    tone: "var(--primary)",
+  },
   avance: { title: "Avisar al cliente", icon: MessageCircle, tone: "var(--primary)" },
 };
 
@@ -703,6 +583,10 @@ function NotifyDialog({
       trackingUrl: trackingLink(order),
     };
     if (kind === "recibido") return receivedMessage(base);
+    if (kind === "novedades") {
+      const last = visibleUpdates(order).at(-1);
+      return newsMessage({ ...base, text: last?.text, photos: last?.photoIds.length ?? 0 });
+    }
     if (kind === "listo") return readyMessage(base);
     if (kind === "entregado")
       return deliveredMessage({ ...base, askReview: isModuleEnabled(tenant, "resenas") });
@@ -874,7 +758,6 @@ function InfoRow({
     </div>
   );
 }
-
 
 function BackLink() {
   return (
