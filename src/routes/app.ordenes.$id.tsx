@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  ArrowRight,
   Car,
   User,
   Wrench,
@@ -53,7 +54,9 @@ import {
   changeOrderStatus,
   listMechanics,
   nextStatuses,
+  previousStatus,
   removeOrderPhoto,
+  revertOrderStatus,
   updateOrder,
 } from "@/lib/orders";
 import { QuoteEditor } from "@/components/app/QuoteEditor";
@@ -85,10 +88,15 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/app/ordenes/$id")({
   // ?avisar=recibido|listo|entregado → offer the WhatsApp message for that
   // moment (new order, or a status changed from the board).
-  validateSearch: (search: Record<string, unknown>): { avisar?: AvisarKind } =>
-    search.avisar === "recibido" || search.avisar === "listo" || search.avisar === "entregado"
-      ? { avisar: search.avisar }
-      : {},
+  // ?recepcion → the car has just arrived from an appointment: open reception.
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { avisar?: AvisarKind; recepcion?: boolean } => ({
+    ...(search.avisar === "recibido" || search.avisar === "listo" || search.avisar === "entregado"
+      ? { avisar: search.avisar as AvisarKind }
+      : {}),
+    ...(search.recepcion ? { recepcion: true } : {}),
+  }),
   component: OrderDetail,
 });
 
@@ -105,13 +113,22 @@ const MAX_PHOTOS = 12;
 
 function OrderDetail() {
   const { id } = Route.useParams();
-  const { avisar } = Route.useSearch();
+  const { avisar, recepcion } = Route.useSearch();
   const navigate = useNavigate();
   const { ready, user, tenant } = useAuth();
   const [version, setVersion] = useState(0);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [notify, setNotify] = useState<NotifyKind | null>(null);
   const bump = () => setVersion((v) => v + 1);
+  const [receiving, setReceiving] = useState(() => !!recepcion);
+  const [undoOpen, setUndoOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+
+  useEffect(() => {
+    if (!recepcion) return;
+    setReceiving(true);
+    navigate({ to: "/app/ordenes/$id", params: { id }, search: {}, replace: true });
+  }, [recepcion, id, navigate]);
 
   // Arrived for a key moment (new order, car received from an appointment, or
   // status changed on the board): offer the message, then clean the URL.
@@ -144,6 +161,8 @@ function OrderDetail() {
   const customer = customersRepo.getById(tenant.id, order.customerId);
   const mechanics = listMechanics(tenant.id);
   const transitions = nextStatuses(order.status);
+  const back = previousStatus(order.status);
+  const forward = transitions.find((s) => s !== back && s !== "cancelado");
   // Mechanics only see the quote if the shop allows it (Equipo), and then maybe
   // without prices.
   const canQuote =
@@ -161,6 +180,22 @@ function OrderDetail() {
     bump();
     // Key moments: tell the customer on WhatsApp (ready to pick up / handed back).
     if (next === "listo" || next === "entregado") setNotify(next);
+  };
+
+  const undo = () => {
+    revertOrderStatus(tenant, order);
+    setUndoOpen(false);
+    toast.success(`Vuelve a: ${back ? STATUS_LABELS[back] : ""}`);
+    bump();
+  };
+
+  // Saving the reception of a car that has just arrived → offer the tracking link.
+  const onReceptionSaved = () => {
+    bump();
+    if (receiving) {
+      setReceiving(false);
+      setNotify("recibido");
+    }
   };
 
   const setMechanic = (mid: string) => {
@@ -181,6 +216,11 @@ function OrderDetail() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
+          {/* Car just arrived: reception first */}
+          {receiving && (
+            <CheckInEditor order={order} tenant={tenant} onSaved={onReceptionSaved} autoOpen />
+          )}
+
           {/* Header info */}
           <DataCard title="Resumen">
             <div className="grid gap-4 sm:grid-cols-3">
@@ -244,38 +284,83 @@ function OrderDetail() {
                 {STATUS_LABELS[order.status]}
               </span>
             </p>
-            {transitions.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">
-                Esta orden está en un estado final.
-              </p>
+            {forward ? (
+              <Button className="mt-3 w-full sm:w-auto" onClick={() => move(forward)}>
+                Pasar a: {STATUS_LABELS[forward]}
+                <ArrowRight strokeWidth={1.75} />
+              </Button>
             ) : (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {transitions.map((s) => (
-                  <Button
-                    key={s}
-                    size="sm"
-                    variant={s === "cancelado" ? "outline" : "default"}
-                    className={
-                      s === "cancelado"
-                        ? "text-[var(--destructive)]"
-                        : undefined
-                    }
-                    onClick={() => move(s)}
-                  >
-                    {STATUS_LABELS[s]}
-                  </Button>
-                ))}
-              </div>
+              <p className="mt-3 text-sm text-muted-foreground">
+                {order.status === "cancelado" ? "Orden cancelada." : "Coche entregado. Orden terminada."}
+              </p>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-2 h-8 px-2 text-muted-foreground"
-              onClick={() => setNotify(notifyKindFor(order.status))}
-            >
-              <MessageCircle strokeWidth={1.5} />
-              Avisar al cliente por WhatsApp
-            </Button>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 px-2 text-muted-foreground"
+                onClick={() => setNotify(notifyKindFor(order.status))}
+              >
+                <MessageCircle strokeWidth={1.5} />
+                Avisar al cliente por WhatsApp
+              </Button>
+              {back && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  onClick={() => setUndoOpen(true)}
+                >
+                  ← Volver a {STATUS_LABELS[back]} (si te has equivocado)
+                </button>
+              )}
+              {transitions.includes("cancelado") && (
+                <button
+                  type="button"
+                  className="ml-auto text-xs text-[var(--destructive)] hover:underline"
+                  onClick={() => setCancelOpen(true)}
+                >
+                  Cancelar orden
+                </button>
+              )}
+            </div>
+            <Dialog open={undoOpen} onOpenChange={setUndoOpen}>
+              <DialogContent className="max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>¿Volver a {back ? STATUS_LABELS[back] : ""}?</DialogTitle>
+                  <DialogDescription>
+                    Úsalo si has cambiado el estado por error. No se avisa al cliente.
+                  </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="gap-2 sm:gap-0">
+                  <Button variant="ghost" onClick={() => setUndoOpen(false)}>
+                    No
+                  </Button>
+                  <Button onClick={undo}>Sí, volver</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+            <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+              <DialogContent className="max-w-sm">
+                <DialogHeader>
+                  <DialogTitle>¿Cancelar esta orden?</DialogTitle>
+                  <DialogDescription>No se puede deshacer.</DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="gap-2 sm:gap-0">
+                  <Button variant="ghost" onClick={() => setCancelOpen(false)}>
+                    No
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    onClick={() => {
+                      setCancelOpen(false);
+                      move("cancelado");
+                    }}
+                  >
+                    Sí, cancelar
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </DataCard>
 
           <ProblemNotes order={order} tenantId={tenant.id} onSaved={bump} />
@@ -292,7 +377,7 @@ function OrderDetail() {
           <InspectionEditor order={order} tenant={tenant} onSaved={bump} />
 
           {/* Reception check-in */}
-          <CheckInEditor order={order} tenant={tenant} onSaved={bump} />
+          {!receiving && <CheckInEditor order={order} tenant={tenant} onSaved={bump} />}
         </div>
 
         {/* Sidebar: billing + share */}
