@@ -28,12 +28,14 @@ export function CheckInEditor({
   order,
   tenant,
   onSaved,
+  autoOpen = false,
 }: {
   order: WorkOrder;
   tenant: Tenant;
   onSaved: () => void;
+  autoOpen?: boolean; // open the form directly (car has just arrived)
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(autoOpen && !order.checkIn);
   const vehicle = vehiclesRepo.getById(tenant.id, order.vehicleId);
 
   if (order.checkIn && !editing) {
