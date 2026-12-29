@@ -6,9 +6,12 @@ import type {
   Customer,
   Invoice,
   MaintenanceReminder,
+  OrderUpdate,
   Part,
+  Photo,
   Plan,
   QuoteItem,
+  RepairPhase,
   Review,
   Service,
   Tenant,
@@ -42,18 +45,13 @@ import { DEMO_TENANT_ID, DEMO_TENANT_SLUG, IS_DEMO } from "@/lib/mode";
 const SEED_FLAG = "seeded";
 // Bump when the seed shape changes to force a clean reseed of the demo. The mode
 // is part of the version so switching demo ⇄ saas reseeds too.
-const SEED_VERSION = `17-${IS_DEMO ? "demo" : "saas"}`;
+const SEED_VERSION = `18-${IS_DEMO ? "demo" : "saas"}`;
 
 // Tiny base64 placeholder images (kept small to respect the ~5MB quota).
-const PHOTO_A =
+const demoPhoto = (caption: string) =>
   "data:image/svg+xml;base64," +
   btoaSafe(
-    `<svg xmlns='http://www.w3.org/2000/svg' width='160' height='120'><rect width='100%' height='100%' fill='#e4e4e7'/><text x='50%' y='52%' font-family='sans-serif' font-size='14' fill='#71717a' text-anchor='middle'>Recepcion</text></svg>`,
-  );
-const PHOTO_B =
-  "data:image/svg+xml;base64," +
-  btoaSafe(
-    `<svg xmlns='http://www.w3.org/2000/svg' width='160' height='120'><rect width='100%' height='100%' fill='#d4d4d8'/><text x='50%' y='52%' font-family='sans-serif' font-size='14' fill='#52525b' text-anchor='middle'>Detalle</text></svg>`,
+    `<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><rect width='240' height='240' fill='#dbe4ef'/><g fill='none' stroke='#5d6e83' stroke-width='5' stroke-linejoin='round'><path d='M72 84h22l10-14h32l10 14h22v62H72z'/><circle cx='120' cy='114' r='18'/></g><text x='120' y='186' font-family='sans-serif' font-size='17' fill='#3d4c60' text-anchor='middle'>${caption.replace(/[^\x20-\x7e]/g, (c) => `&#${c.charCodeAt(0)};`)}</text></svg>`,
   );
 // Vehicle-level cover/gallery placeholders (replaced by real photos later).
 const PHOTO_COVER =
@@ -212,6 +210,9 @@ interface OrderSeed {
   ageDays?: number; // delivered orders: how long ago (default spreads them over years)
   review?: { rating: number; comment?: string };
   customerMessage?: string;
+  // Repair diary: [phase, text, hours ago, photo captions, internal?].
+  // By default, only how the car arrived.
+  updates?: Array<[RepairPhase, string, number, string[], boolean?]>;
   // Optional richer chat thread (overrides the default messages). hAgo = hours
   // ago for createdAt; read=false on customer messages keeps them unread.
   thread?: Array<{
@@ -529,6 +530,29 @@ function seedTenant(ts: TenantSeed): void {
     // Delivery/invoice happen a few days after intake for delivered orders.
     const deliveredIso = delivered ? daysAgo(Math.max(ageDays - 3, 0)) : hoursAgo(2 + i);
 
+    const photos: Photo[] = [];
+    const diary: NonNullable<OrderSeed["updates"]> = spec.updates ?? [
+      ["recepcion", "Así ha llegado el coche.", 0, ["Recepción"]],
+    ];
+    const updates: OrderUpdate[] = diary.map(([phase, text, hAgo, captions, internal]) => {
+      const createdAt = hAgo ? hoursAgo(hAgo) : checkInIso;
+      const added: Photo[] = captions.map((c) => ({
+        id: uid("ph"),
+        url: demoPhoto(c),
+        label: "detalle",
+        createdAt,
+      }));
+      photos.push(...added);
+      return {
+        id: uid("up"),
+        phase,
+        text,
+        photoIds: added.map((p) => p.id),
+        visible: !internal,
+        createdAt,
+      };
+    });
+
     const order = workOrdersRepo.create(t, {
       tenantId: t,
       locationId,
@@ -537,13 +561,10 @@ function seedTenant(ts: TenantSeed): void {
       mechanicId: mechanic.id,
       status: spec.status,
       problemDescription: spec.problem,
-      internalNotes: "Cliente avisado por teléfono.",
       accessCode: code6(),
       items,
-      photos: [
-        { id: uid("ph"), url: PHOTO_A, label: "recepcion", createdAt: hoursAgo(48 - i) },
-        { id: uid("ph"), url: PHOTO_B, label: "detalle", createdAt: hoursAgo(40 - i) },
-      ],
+      photos,
+      updates,
       checkIn: spec.checkin
         ? {
             km: spec.checkin.km,
@@ -942,12 +963,20 @@ const EASYTECH: TenantSeed = {
       vehicleIdx: 0,
       status: "recibido",
       problem: "Ruido al frenar y vibración en el volante",
+      updates: [
+        ["recepcion", "Llega con un rayón en la puerta delantera. Lo dejamos registrado.", 47, ["Rayón en la puerta", "Frontal"]],
+      ],
       checkin: { km: 78400, fuel: 60, damage: true },
     },
     {
       vehicleIdx: 1,
       status: "diagnostico",
       problem: "Testigo de motor encendido",
+      updates: [
+        ["recepcion", "Así ha llegado el coche.", 46, ["Frontal"]],
+        ["diagnostico", "Leemos la centralita: el fallo viene de la sonda lambda, que mide mal los gases del escape. El resto del motor está bien.", 20, ["Lectura de averías", "Sonda lambda"]],
+        ["diagnostico", "Pedir precio de la sonda a dos proveedores antes de enviar el presupuesto.", 19, [], true],
+      ],
       checkin: { km: 112300, fuel: 35 },
       inspection: INSP_OK,
       // Quote prepared but not sent yet ("Por enviar").
@@ -961,6 +990,10 @@ const EASYTECH: TenantSeed = {
       vehicleIdx: 2,
       status: "presupuesto_enviado",
       problem: "Revisión de frenos completa",
+      updates: [
+        ["recepcion", "Así ha llegado el coche.", 45, ["Frontal"]],
+        ["diagnostico", "Las pastillas delanteras están al límite y los discos marcados. Recomendamos cambiar las dos cosas.", 40, ["Pastillas", "Disco marcado"]],
+      ],
       quoteSentDaysAgo: 3, // waiting 3 days → "conviene recordarlo"
       checkin: { km: 54100, fuel: 80 },
       inspection: INSP_MIXED,
@@ -981,6 +1014,10 @@ const EASYTECH: TenantSeed = {
       vehicleIdx: 3,
       status: "aprobado",
       problem: "Cambio de embrague por patinamiento",
+      updates: [
+        ["recepcion", "Así ha llegado el coche.", 44, ["Frontal"]],
+        ["diagnostico", "Probado en carretera: el embrague patina en marchas largas. Hay que cambiar el kit completo.", 38, []],
+      ],
       checkin: { km: 89600, fuel: 50 },
       inspection: INSP_MIXED,
       lines: [
@@ -992,6 +1029,12 @@ const EASYTECH: TenantSeed = {
       vehicleIdx: 4,
       status: "en_reparacion",
       problem: "Cambio de la correa de distribución",
+      updates: [
+        ["recepcion", "Así ha llegado el coche.", 43, ["Frontal", "Lateral"]],
+        ["diagnostico", "Le toca cambio de correa por años. Aprovechamos para revisar la bomba de agua.", 36, []],
+        ["reparacion", "Desmontada la correa vieja. La bomba de agua está bien, no hace falta cambiarla.", 26, ["Correa vieja", "Bomba de agua"]],
+        ["reparacion", "Montado el kit nuevo. Queda ajustar la tensión, cerrar y probarlo.", 4, ["Kit nuevo"]],
+      ],
       checkin: { km: 32000, fuel: 70 },
       thread: [
         { from: "shop", text: "Hemos recibido tu coche, te mantenemos informada.", hAgo: 48 },
@@ -1008,6 +1051,10 @@ const EASYTECH: TenantSeed = {
       vehicleIdx: 5,
       status: "en_reparacion",
       problem: "Revisión de los 120.000 km",
+      updates: [
+        ["recepcion", "Así ha llegado el coche.", 42, ["Frontal"]],
+        ["reparacion", "Cambiados el aceite y el filtro. Queda revisar niveles.", 5, ["Filtro nuevo"]],
+      ],
       checkin: { km: 121700, fuel: 40 },
       lines: [
         { type: "labor", description: "Mano de obra — revisión", qty: 2, unitPrice: 45 },
@@ -1021,6 +1068,11 @@ const EASYTECH: TenantSeed = {
       vehicleIdx: 6,
       status: "listo",
       problem: "Cambio de aceite y filtros",
+      updates: [
+        ["recepcion", "Así ha llegado el coche.", 20, ["Frontal"]],
+        ["reparacion", "Aceite y filtro cambiados.", 6, ["Filtro nuevo"]],
+        ["listo", "Terminado y probado. Listo para recoger.", 2, ["Coche listo"]],
+      ],
       checkin: { km: 21500, fuel: 45 },
       thread: [
         { from: "shop", text: "Hemos recibido tu coche, te mantenemos informada.", hAgo: 20 },
