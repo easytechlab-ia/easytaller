@@ -5,6 +5,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
+  ChevronDown,
   ScanLine,
   Plus,
   Trash2,
@@ -14,9 +15,9 @@ import {
   AlertTriangle,
   X,
 } from "lucide-react";
-import { DataCard } from "@/components/base/DataCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { workOrdersRepo } from "@/lib/db";
 import {
@@ -67,6 +68,8 @@ export function InspectionEditor({
   const [createdAt, setCreatedAt] = useState<string | null>(
     () => order.inspection?.createdAt ?? null,
   );
+  const [hidden, setHidden] = useState(() => !!order.inspection?.hidden);
+  const [open, setOpen] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>(() => order.photos);
 
   const refreshPhotos = () => {
@@ -74,8 +77,8 @@ export function InspectionEditor({
     if (fresh) setPhotos(fresh.photos);
   };
 
-  const persist = (nextItems: InspectionItem[], ts: string) => {
-    const inspection: Inspection = { items: nextItems, createdAt: ts };
+  const persist = (nextItems: InspectionItem[], ts: string, hide = hidden) => {
+    const inspection: Inspection = { items: nextItems, createdAt: ts, hidden: hide };
     saveInspection(tenant.id, order.id, inspection);
   };
 
@@ -83,7 +86,8 @@ export function InspectionEditor({
     const { inspection } = startInspection(tenant.id, order.id);
     setItems(inspection.items);
     setCreatedAt(inspection.createdAt);
-    toast.success("Inspección iniciada");
+    setHidden(!!inspection.hidden);
+    setOpen(true);
     onSaved();
   };
 
@@ -94,19 +98,10 @@ export function InspectionEditor({
 
   if (!items || !createdAt) {
     return (
-      <DataCard title="Inspección (DVI)">
-        <div className="flex flex-col items-center gap-3 py-4 text-center">
-          <ScanLine strokeWidth={1.5} className="h-8 w-8 text-foreground-subtle" />
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Inicia una inspección multipunto para revisar el estado del vehículo
-            con su semáforo, notas y fotos.
-          </p>
-          <Button onClick={start}>
-            <ScanLine strokeWidth={1.5} />
-            Iniciar inspección
-          </Button>
-        </div>
-      </DataCard>
+      <Button size="sm" variant="outline" onClick={start}>
+        <ScanLine strokeWidth={1.5} />
+        Añadir revisión de puntos
+      </Button>
     );
   }
 
@@ -161,19 +156,43 @@ export function InspectionEditor({
   const handleSave = () => {
     persist(items, createdAt);
     onSaved();
-    toast.success("Inspección guardada");
+    setOpen(false);
+    toast.success("Revisión guardada");
+  };
+
+  const toggleVisible = (visible: boolean) => {
+    setHidden(!visible);
+    persist(items, createdAt, !visible);
+    onSaved();
   };
 
   return (
-    <DataCard
-      title="Inspección (DVI)"
-      actions={
-        <Button size="sm" variant="outline" onClick={addCustom}>
-          <Plus strokeWidth={1.5} />
-          Añadir punto
-        </Button>
-      }
-    >
+    <div className="rounded-lg border border-border">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left"
+      >
+        <ScanLine strokeWidth={1.5} className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-foreground">Revisión de puntos</span>
+          <span className="block text-xs text-muted-foreground">
+            {summary.ok} bien, {summary.atencion} a vigilar, {summary.critico} urgentes.{" "}
+            {hidden ? "El cliente no la ve." : "La ve el cliente."}
+          </span>
+        </span>
+        <ChevronDown
+          strokeWidth={1.5}
+          className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open && (
+      <div className="border-t border-border p-4">
+      <label className="mb-4 flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
+        <Switch checked={!hidden} onCheckedChange={toggleVisible} />
+        {hidden ? "Mostrar al cliente cuando esté terminada" : "La ve el cliente"}
+      </label>
       {/* Summary card */}
       <div className="grid grid-cols-3 gap-2">
         <SummaryTile label="OK" count={summary.ok} color="var(--success)" />
@@ -213,12 +232,18 @@ export function InspectionEditor({
         ))}
       </div>
 
-      <div className="mt-4 border-t border-border pt-3">
+      <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
         <Button size="sm" onClick={handleSave}>
-          Guardar inspección
+          Guardar revisión
+        </Button>
+        <Button size="sm" variant="outline" onClick={addCustom}>
+          <Plus strokeWidth={1.5} />
+          Añadir punto
         </Button>
       </div>
-    </DataCard>
+      </div>
+      )}
+    </div>
   );
 }
 

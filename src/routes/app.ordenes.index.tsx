@@ -24,6 +24,8 @@ import {
   STATUS_LABELS,
   changeOrderStatus,
   nextStatuses,
+  previousStatus,
+  revertOrderStatus,
 } from "@/lib/orders";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -90,6 +92,12 @@ function OrdersPage() {
   if (!tenant) return null;
 
   const move = (e: Enriched, next: WorkOrderStatus) => {
+    // Going back is a correction: no message to the customer.
+    if (next === previousStatus(e.order.status)) {
+      revertOrderStatus(tenant, e.order);
+      setVersion((v) => v + 1);
+      return;
+    }
     changeOrderStatus(tenant, e.order, next);
     // Key moments → open the car to offer the WhatsApp message.
     if (next === "listo" || next === "entregado") {
@@ -382,7 +390,11 @@ function BoardView({
                         <SelectContent>
                           {nextStatuses(e.order.status).map((s) => (
                             <SelectItem key={s} value={s}>
-                              {STATUS_LABELS[s]}
+                              {s === previousStatus(e.order.status)
+                                ? `← Volver a ${STATUS_LABELS[s]}`
+                                : s === "cancelado"
+                                  ? "Cancelar orden"
+                                  : `Pasar a: ${STATUS_LABELS[s]}`}
                             </SelectItem>
                           ))}
                         </SelectContent>

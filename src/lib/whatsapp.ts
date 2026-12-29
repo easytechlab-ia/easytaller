@@ -89,6 +89,20 @@ export function deliveredMessage(o: CarMessageOpts & { askReview?: boolean }): s
     .join("\n\n");
 }
 
+/** Something new in the repair diary: what it says, how many photos, and the link. */
+export function newsMessage(o: CarMessageOpts & { text?: string; photos: number }): string {
+  const photos = o.photos === 1 ? "1 foto nueva" : `${o.photos} fotos nuevas`;
+  return [
+    `${greeting(o.customerName)} Te escribimos de ${o.tenantName}: hay novedades de ${carLabel(o)}.`,
+    o.text ?? "",
+    o.trackingUrl
+      ? `${o.photos > 0 ? `Tienes ${photos} y todo el seguimiento aquí` : "Puedes ver todo el seguimiento aquí"}: ${o.trackingUrl}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 /** Any other moment: a short update on where the repair is. */
 export function progressMessage(
   o: CarMessageOpts & { status: string; readyBy?: string },

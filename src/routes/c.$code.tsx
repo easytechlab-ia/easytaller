@@ -24,7 +24,6 @@ import { VehicleHistory } from "@/components/VehicleHistory";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { customersRepo, findWorkOrderByAccessCode, vehiclesRepo } from "@/lib/db";
 import {
-  PHOTO_LABEL_TEXT,
   listOrdersByVehicleId,
 } from "@/lib/orders";
 import {
@@ -37,7 +36,8 @@ import {
 import { QuotePrintDialog } from "@/components/app/QuoteDocument";
 import { getInvoiceByWorkOrderId } from "@/lib/invoices";
 import { createReview, getReviewByOrderId } from "@/lib/reviews";
-import { inspectionSummary } from "@/lib/inspection";
+import { customerInspection, inspectionSummary } from "@/lib/inspection";
+import { PHASE_LABELS, REPAIR_PHASES, updatePhotos, visibleUpdates } from "@/lib/progress";
 import { isModuleEnabled } from "@/lib/permissions";
 import { getWebsiteSettings, websiteWhatsapp } from "@/lib/website";
 import { customerToShopMessage, whatsappUrl } from "@/lib/whatsapp";
@@ -151,7 +151,9 @@ function GuestView() {
   const { order, tenant, vehicle } = state;
   const currentIdx = TIMELINE.findIndex((s) => s.status === order.status);
 
-  const photos = order.photos;
+  // While the quote is waiting for an answer, it goes before the diary.
+  const quotePending = order.items.some((i) => i.approval === "pending");
+  const progress = <ProgressSection order={order} />;
 
   const statusLine =
     order.status === "cancelado"
@@ -240,15 +242,13 @@ function GuestView() {
         {/* Car ready → pay from the phone (simulated) */}
         <PayOnline order={order} tenant={tenant} onChanged={load} />
 
+        {/* What the shop has been doing, with photos */}
+        {!quotePending && progress}
+
         {/* Quote — accept (or not) and sign */}
         <QuoteSection order={order} tenant={tenant} vehicle={vehicle} onChanged={load} />
 
-        {/* Photos — real gallery, read only */}
-        <PhotoGallery photos={photos} />
-
-        {/* Inspection (DVI) — read only */}
-        <InspectionSection order={order} />
-
+        {quotePending && progress}
 
         {/* Invoice for this order (read only, printable) */}
         <OrderInvoiceSection order={order} tenant={tenant} vehicle={vehicle} />
@@ -277,48 +277,79 @@ function GuestView() {
   );
 }
 
-/* ----------------------------- Photo gallery ----------------------------- */
+/* ----------------------------- Repair diary ----------------------------- */
 
-function PhotoGallery({ photos }: { photos: Photo[] }) {
-  const [active, setActive] = useState<Photo | null>(null);
+function ProgressSection({ order }: { order: WorkOrder }) {
+  const [active, setActive] = useState<{ photo: Photo; caption: string } | null>(null);
+  const updates = visibleUpdates(order);
+  const inspection = customerInspection(order);
+  const phases = REPAIR_PHASES.map((phase) => ({
+    phase,
+    entries: updates.filter((u) => u.phase === phase),
+  })).filter((p) => p.entries.length > 0 || (p.phase === "diagnostico" && inspection));
 
   return (
     <section className="rounded-xl border border-border bg-card p-5">
       <div className="flex items-center gap-2 text-muted-foreground">
         <Camera strokeWidth={1.5} className="h-4 w-4" />
-        <h2 className="text-sm font-semibold text-foreground">Fotos del vehículo</h2>
+        <h2 className="text-sm font-semibold text-foreground">Cómo va tu coche</h2>
       </div>
 
-      {photos.length === 0 ? (
+      {phases.length === 0 && (
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Tu taller aún no ha subido fotos.
+          Aquí irás viendo lo que hacemos en tu coche, con fotos.
         </p>
-      ) : (
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {photos.map((photo) => (
-            <button
-              key={photo.id}
-              type="button"
-              onClick={() => setActive(photo)}
-              className="group flex flex-col gap-1.5 text-left"
-            >
-              <span className="block aspect-square overflow-hidden rounded-lg border border-border bg-background-muted">
-                <img
-                  src={photo.url}
-                  alt={PHOTO_LABEL_TEXT[photo.label]}
-                  loading="lazy"
-                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                />
-              </span>
-              <span className="text-xs font-medium text-muted-foreground">
-                {PHOTO_LABEL_TEXT[photo.label]}
-              </span>
-            </button>
-          ))}
-        </div>
       )}
 
-      <PhotoDialog active={active} onClose={() => setActive(null)} />
+      {phases.map(({ phase, entries }) => (
+        <div key={phase} className="mt-5">
+          <h3 className="text-base font-semibold text-foreground">{PHASE_LABELS[phase]}</h3>
+          <ul className="mt-2 space-y-5">
+            {entries.map((u) => {
+              const photos = updatePhotos(order, u);
+              return (
+                <li key={u.id}>
+                  <p className="text-xs text-muted-foreground">{formatDateTime(u.createdAt)}</p>
+                  {u.text && (
+                    <p className="mt-0.5 whitespace-pre-line text-sm text-foreground">{u.text}</p>
+                  )}
+                  {photos.length > 0 && (
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {photos.map((photo) => (
+                        <button
+                          key={photo.id}
+                          type="button"
+                          onClick={() =>
+                            setActive({ photo, caption: u.text || PHASE_LABELS[phase] })
+                          }
+                          className="block aspect-square overflow-hidden rounded-lg border border-border bg-background-muted"
+                          aria-label="Ampliar foto"
+                        >
+                          <img
+                            src={photo.url}
+                            alt={u.text || PHASE_LABELS[phase]}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {phase === "diagnostico" && inspection && (
+            <InspectionPoints order={order} items={inspection.items} />
+          )}
+        </div>
+      ))}
+
+      <PhotoDialog
+        active={active?.photo ?? null}
+        caption={active?.caption}
+        onClose={() => setActive(null)}
+      />
     </section>
   );
 }
@@ -339,12 +370,12 @@ function PhotoDialog({
           <figure className="space-y-0">
             <img
               src={active.url}
-              alt={caption ?? PHOTO_LABEL_TEXT[active.label]}
+              alt={caption ?? "Foto"}
               className="max-h-[70vh] w-full bg-background-muted object-contain"
             />
             <figcaption className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
               <span className="text-sm font-medium text-foreground">
-                {caption ?? PHOTO_LABEL_TEXT[active.label]}
+                {caption ?? "Foto"}
               </span>
               <span className="text-xs text-muted-foreground">
                 {formatDateTime(active.createdAt)}
@@ -364,34 +395,18 @@ function PhotoDialog({
 
 /* ----------------------------- Inspection ----------------------------- */
 
-function InspectionSection({ order }: { order: WorkOrder }) {
+function InspectionPoints({ order, items }: { order: WorkOrder; items: InspectionItem[] }) {
   const [active, setActive] = useState<Photo | null>(null);
-  const inspection = order.inspection;
-
-  if (!inspection || inspection.items.length === 0) {
-    return (
-      <section className="rounded-xl border border-border bg-card p-5">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <ScanLine strokeWidth={1.5} className="h-4 w-4" />
-          <h2 className="text-sm font-semibold text-foreground">Inspección</h2>
-        </div>
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          Aún no hay inspección disponible.
-        </p>
-      </section>
-    );
-  }
-
-  const summary = inspectionSummary(inspection.items);
+  const summary = inspectionSummary(items);
   const photoFor = (id?: string) =>
     id ? order.photos.find((p) => p.id === id) : undefined;
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center gap-2 text-muted-foreground">
-        <ScanLine strokeWidth={1.5} className="h-4 w-4" />
-        <h2 className="text-sm font-semibold text-foreground">Inspección</h2>
-      </div>
+    <div className="mt-4">
+      <h4 className="flex items-center gap-2 text-sm font-medium text-foreground">
+        <ScanLine strokeWidth={1.5} className="h-4 w-4 text-muted-foreground" />
+        Puntos revisados
+      </h4>
 
       {/* Summary */}
       <div className="mt-4 grid grid-cols-3 gap-2">
@@ -410,7 +425,7 @@ function InspectionSection({ order }: { order: WorkOrder }) {
 
       {/* Points */}
       <ul className="mt-4 space-y-3">
-        {inspection.items.map((item) => {
+        {items.map((item) => {
           const s = SEMAPHORE[item.status];
           const photo = photoFor(item.photoId);
           const Icon = s.icon;
@@ -463,7 +478,7 @@ function InspectionSection({ order }: { order: WorkOrder }) {
         onClose={() => setActive(null)}
         caption={active ? "Detalle de inspección" : undefined}
       />
-    </section>
+    </div>
   );
 }
 

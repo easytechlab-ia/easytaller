@@ -19,6 +19,8 @@ import { Slider } from "@/components/ui/slider";
 import { SignaturePad } from "@/components/base/SignaturePad";
 import { vehiclesRepo } from "@/lib/db";
 import { fuelLabel, saveCheckIn, type CheckInInput } from "@/lib/checkin";
+import { PhotoPicker } from "@/components/app/PhotoPicker";
+import { MAX_ORDER_PHOTOS, addOrderUpdate } from "@/lib/progress";
 import { formatDateTime } from "@/lib/format";
 import type { BodyDamageMark, Tenant, WorkOrder } from "@/types";
 import { cn } from "@/lib/utils";
@@ -28,12 +30,14 @@ export function CheckInEditor({
   order,
   tenant,
   onSaved,
+  autoOpen = false,
 }: {
   order: WorkOrder;
   tenant: Tenant;
   onSaved: () => void;
+  autoOpen?: boolean; // open the form directly (car has just arrived)
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(autoOpen && !order.checkIn);
   const vehicle = vehiclesRepo.getById(tenant.id, order.vehicleId);
 
   if (order.checkIn && !editing) {
@@ -103,6 +107,7 @@ function CheckInForm({
     existing?.customerSignature,
   );
 
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
   const [waive, setWaive] = useState(!!existing?.waiverLimit);
   const [limit, setLimit] = useState(
     existing?.waiverLimit ? String(existing.waiverLimit).replace(".", ",") : "",
@@ -137,6 +142,18 @@ function CheckInForm({
       waiverLimit: waive ? limitNum : undefined,
     };
     saveCheckIn(tenant.id, order, input);
+    // The photos open the repair diary, where the customer sees them.
+    if (
+      photoUrls.length > 0 &&
+      !addOrderUpdate(tenant.id, order.id, {
+        phase: "recepcion",
+        text: "Así ha llegado el coche.",
+        photoUrls,
+        visible: true,
+      })
+    ) {
+      toast.error("Las fotos no se han podido guardar: no queda espacio.");
+    }
     toast.success("Recepción registrada");
     onSaved();
   };
@@ -221,6 +238,19 @@ function CheckInForm({
               ))}
             </ul>
           )}
+        </div>
+
+        {/* Photos of how the car arrives */}
+        <div className="space-y-2">
+          <Label>Fotos de cómo llega</Label>
+          <p className="text-xs text-muted-foreground">
+            Golpes, rayadas o lo que quieras dejar registrado. El cliente las verá en su enlace.
+          </p>
+          <PhotoPicker
+            urls={photoUrls}
+            onChange={setPhotoUrls}
+            max={MAX_ORDER_PHOTOS - order.photos.length}
+          />
         </div>
 
         {/* Waiver: no quote needed below an amount */}

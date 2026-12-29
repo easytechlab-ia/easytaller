@@ -199,6 +199,19 @@ export interface InspectionItem {
 export interface Inspection {
   items: InspectionItem[];
   createdAt: string;
+  hidden?: boolean; // still being filled in: the customer doesn't see it
+}
+
+export type RepairPhase = "recepcion" | "diagnostico" | "reparacion" | "listo";
+
+/** One entry of the repair diary: what was done, with photos. */
+export interface OrderUpdate {
+  id: string;
+  phase: RepairPhase;
+  text: string;
+  photoIds: string[]; // photos of the order that belong to this entry
+  visible: boolean; // false = internal note, never shown to the customer
+  createdAt: string;
 }
 
 export interface OrderMessage {
@@ -289,6 +302,7 @@ export interface WorkOrder {
   accessCode: string; // 6-char code for the guest view
   items: QuoteItem[];
   photos: Photo[];
+  updates?: OrderUpdate[]; // repair diary (missing on older orders)
   checkIn?: CheckIn;
   inspection?: Inspection;
   messages: OrderMessage[];

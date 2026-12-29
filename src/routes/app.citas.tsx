@@ -22,14 +22,6 @@ import { EmptyState } from "@/components/base/EmptyState";
 import { StatusBadge } from "@/components/base/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -44,19 +36,13 @@ import {
   APPOINTMENT_STATUS_LABELS,
   appointmentDuration,
   changeAppointmentStatus,
-  confirmAppointment,
   createOrderFromAppointment,
-  proposeAppointmentTime,
   formatDuration,
   listServiceLabels,
   nextAppointmentStatuses,
 } from "@/lib/appointments";
 import { formatTime } from "@/lib/format";
-import {
-  appointmentConfirmedMessage,
-  appointmentProposalMessage,
-  whatsappUrl,
-} from "@/lib/whatsapp";
+import { confirmByWhatsApp, ProposeTimeDialog } from "@/components/app/appointmentActions";
 import { cn } from "@/lib/utils";
 import type {
   Appointment,
@@ -97,16 +83,6 @@ function startOfWeek(key: string): string {
 const WEEKDAYS = ["L", "M", "X", "J", "V", "S", "D"];
 
 /** "jueves 30 de octubre a las 10:00" for WhatsApp messages. */
-function whenLabel(iso: string): string {
-  const d = new Date(iso);
-  const day = new Intl.DateTimeFormat("es-ES", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(d);
-  return `${day} a las ${formatTime(iso)}`;
-}
-
 function longDate(key: string): string {
   return new Intl.DateTimeFormat("es-ES", {
     weekday: "long",
@@ -132,8 +108,6 @@ function CitasPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Appointment | null>(null);
   const [proposing, setProposing] = useState<Enriched | null>(null);
-  const [pDate, setPDate] = useState("");
-  const [pTime, setPTime] = useState("");
 
   const dayAppointments = useMemo<Enriched[]>(() => {
     if (!ready || !tenant) return [];
@@ -187,48 +161,7 @@ function CitasPage() {
 
   // Pending online request → confirm it and tell the customer by WhatsApp.
   const confirm = (e: Enriched) => {
-    window.open(
-      whatsappUrl(
-        e.customer?.phone,
-        appointmentConfirmedMessage({
-          customerName: e.customer?.name,
-          tenantName: tenant.name,
-          when: whenLabel(e.appt.scheduledAt),
-          plate: e.vehicle?.plate,
-        }),
-      ),
-      "_blank",
-    );
-    confirmAppointment(tenant.id, e.appt);
-    toast.success("Cita confirmada");
-    setVersion((v) => v + 1);
-  };
-
-  const openPropose = (e: Enriched) => {
-    const d = new Date(e.appt.scheduledAt);
-    setPDate(toKey(d));
-    setPTime(formatTime(e.appt.scheduledAt));
-    setProposing(e);
-  };
-
-  const sendProposal = () => {
-    if (!proposing || !pDate || !pTime) return;
-    const iso = new Date(`${pDate}T${pTime}`).toISOString();
-    window.open(
-      whatsappUrl(
-        proposing.customer?.phone,
-        appointmentProposalMessage({
-          customerName: proposing.customer?.name,
-          tenantName: tenant.name,
-          when: whenLabel(iso),
-        }),
-      ),
-      "_blank",
-    );
-    proposeAppointmentTime(tenant.id, proposing.appt, iso);
-    setProposing(null);
-    setDayKey(pDate);
-    toast.success("Propuesta enviada. Cuando el cliente diga que sí, pulsa Confirmar.");
+    confirmByWhatsApp(tenant, e.appt, e.customer, e.vehicle);
     setVersion((v) => v + 1);
   };
 
@@ -243,7 +176,7 @@ function CitasPage() {
       return;
     }
     toast.success(`Orden creada · ${order.accessCode}`);
-    navigate({ to: "/app/ordenes/$id", params: { id: order.id }, search: { avisar: "recibido" } });
+    navigate({ to: "/app/ordenes/$id", params: { id: order.id }, search: { recepcion: true } });
   };
 
   return (
@@ -365,7 +298,7 @@ function CitasPage() {
               enriched={e}
               onEdit={() => openEdit(e.appt)}
               onConfirm={() => confirm(e)}
-              onPropose={() => openPropose(e)}
+              onPropose={() => setProposing(e)}
               onChangeStatus={(s) => changeStatus(e.appt, s)}
               onReceive={() => receiveCar(e.appt)}
               onOpenOrder={() =>
@@ -389,37 +322,16 @@ function CitasPage() {
         onSaved={() => setVersion((v) => v + 1)}
       />
 
-      {/* Propose another time */}
-      <Dialog open={!!proposing} onOpenChange={(o) => !o && setProposing(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Proponer otra hora</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Se abrirá WhatsApp con la propuesta para {proposing?.customer?.name ?? "el cliente"}.
-            La cita sigue pendiente hasta que te diga que sí.
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="p-date">Día</Label>
-              <Input id="p-date" type="date" value={pDate} onChange={(e) => setPDate(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="p-time">Hora</Label>
-              <Input id="p-time" type="time" value={pTime} onChange={(e) => setPTime(e.target.value)} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProposing(null)}>
-              Cancelar
-            </Button>
-            <Button onClick={sendProposal} disabled={!pDate || !pTime}>
-              <MessageCircle strokeWidth={1.5} />
-              Enviar por WhatsApp
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ProposeTimeDialog
+        tenant={tenant}
+        appt={proposing?.appt ?? null}
+        customer={proposing?.customer}
+        onClose={() => setProposing(null)}
+        onSent={(k) => {
+          setDayKey(k);
+          setVersion((v) => v + 1);
+        }}
+      />
     </div>
   );
 }

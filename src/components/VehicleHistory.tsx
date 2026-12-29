@@ -25,7 +25,7 @@ import {
 } from "@/components/InvoiceDocument";
 import { customersRepo } from "@/lib/db";
 import { getInvoiceByWorkOrderId } from "@/lib/invoices";
-import { inspectionSummary } from "@/lib/inspection";
+import { customerInspection, inspectionSummary } from "@/lib/inspection";
 import { warrantyLabel } from "@/lib/quotes";
 import { formatCurrencyCents, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,8 @@ function HistoryItem({
   const [open, setOpen] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const invoice = getInvoiceByWorkOrderId(tenant.id, order.id);
-  const dvi = order.inspection ? inspectionSummary(order.inspection.items) : null;
+  const inspection = customerInspection(order);
+  const dvi = inspection ? inspectionSummary(inspection.items) : null;
 
   return (
     <li className="rounded-lg border border-border">

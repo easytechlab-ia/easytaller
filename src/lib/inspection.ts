@@ -40,7 +40,14 @@ export function createInspectionDraft(): Inspection {
   return {
     items: DEFAULT_INSPECTION_POINTS.map(makeInspectionItem),
     createdAt: new Date().toISOString(),
+    hidden: true, // every point starts as OK: not for the customer until checked
   };
+}
+
+/** The inspection as the customer may see it: nothing while it's hidden. */
+export function customerInspection(order: WorkOrder): Inspection | undefined {
+  const i = order.inspection;
+  return i && !i.hidden && i.items.length > 0 ? i : undefined;
 }
 
 /** Count of points by traffic-light status. */
@@ -62,7 +69,7 @@ export function latestVehicleInspection(
   orders: WorkOrder[],
 ): { inspection: Inspection; order: WorkOrder } | undefined {
   const withInspection = orders.filter(
-    (o) => o.inspection && o.inspection.items.length > 0,
+    (o) => !!customerInspection(o),
   );
   if (withInspection.length === 0) return undefined;
   const order = withInspection.sort((a, b) =>
