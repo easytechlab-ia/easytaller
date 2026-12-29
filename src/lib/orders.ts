@@ -71,6 +71,32 @@ export function nextStatuses(current: WorkOrderStatus): WorkOrderStatus[] {
   return out;
 }
 
+/** The step before the current one, to undo a status changed by mistake. */
+export function previousStatus(current: WorkOrderStatus): WorkOrderStatus | undefined {
+  const idx = PIPELINE.indexOf(current);
+  return idx > 0 ? PIPELINE[idx - 1] : undefined;
+}
+
+/**
+ * Undo a status change: go back without writing to the customer, and remove the
+ * automatic message that the mistaken step had added to their timeline.
+ */
+export function revertOrderStatus(tenant: Tenant, order: WorkOrder): WorkOrder | undefined {
+  const prev = previousStatus(order.status);
+  if (!prev) return undefined;
+  const auto = STATUS_CUSTOMER_MESSAGE[order.status];
+  const messages = [...order.messages];
+  if (auto) {
+    const i = messages.map((m) => m.text).lastIndexOf(auto);
+    if (i >= 0) messages.splice(i, 1);
+  }
+  return workOrdersRepo.update(tenant.id, order.id, {
+    status: prev,
+    updatedAt: new Date().toISOString(),
+    messages,
+  });
+}
+
 /**
  * All work orders for a vehicle in a tenant, most recent first. Used by the
  * customer view to show the vehicle's service history.
